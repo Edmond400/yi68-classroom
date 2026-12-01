@@ -32,12 +32,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Locate runner's preinstalled Android SDK
         run: bash scripts/ensure-runner-sdk.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate streamed ZIP with the website's writer
+        run: node tests/save-stream.test.mjs
       - name: Build, lint and verify debug APK
         run: |
           set -o pipefail
           bash scripts/build-apk.sh debug | tee dist-build.log
-      - name: Check release compilation without signing material
-        run: ./gradlew --no-daemon assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: yi68-android-debug
@@ -46,6 +49,8 @@ jobs:
             android/dist-build.log
           if-no-files-found: error
           retention-days: 7
+      - name: Check release compilation without signing material
+        run: ./gradlew --no-daemon assembleRelease
       - name: Read-only production reachability
         continue-on-error: true
         run: |

@@ -115,7 +115,7 @@
         const name = options?.suggestedName;
         const albumPage = /^\/(?:albums(?:\/|$)|admin(?:\/|$))/.test(location.pathname);
         if (albumPage && typeof name === "string" && name.toLowerCase().endsWith(".zip") &&
-            options?.types?.some(type => type.accept && Object.hasOwn(type.accept, "application/zip"))) {
+            options?.types?.some(type => type.accept && Object.prototype.hasOwnProperty.call(type.accept, "application/zip"))) {
           if (!recentActivation()) throw cancelled();
           return { createWritable: () => sink(name, "application/zip", -1) };
         }

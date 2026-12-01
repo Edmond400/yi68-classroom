@@ -44,7 +44,7 @@ internal class Screen(
     val nav = BottomNavigationView(context).apply {
         setBackgroundColor(color(R.color.yi68_paper))
         labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
-        itemHorizontalTranslationEnabled = false
+        setItemHorizontalTranslationEnabled(false)
         itemTextAppearanceActive = R.style.Yi68NavigationLabel
         itemTextAppearanceInactive = R.style.Yi68NavigationLabel
         itemIconSize = dp(22)
@@ -184,14 +184,17 @@ internal class Screen(
         this.text = text; textSize = sp.toFloat(); setTextColor(color(R.color.yi68_ink))
         if (strong) typeface = Typeface.DEFAULT_BOLD
     }
-    private fun button(text: String, action: () -> Unit) = MaterialButton(context, null,
-        com.google.android.material.R.attr.materialButtonTextStyle).apply {
+    private fun button(text: String, action: () -> Unit) = MaterialButton(context).apply {
         this.text = text
         textSize = 14f
         minWidth = dp(48)
         minimumHeight = dp(48)
         minHeight = dp(48)
         setPadding(dp(8), 0, dp(8), 0)
+        backgroundTintList = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+        setTextColor(color(R.color.yi68_accent))
+        elevation = 0f
+        stateListAnimator = null
         isAllCaps = false
         setOnClickListener { action() }
     }

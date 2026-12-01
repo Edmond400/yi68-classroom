@@ -319,7 +319,8 @@ internal class MainActivity : AppCompatActivity(), WebSession.Event {
                 return
             }
         }
-        if (tab == Tab.MINE || tab == Tab.ALBUMS || tab == Tab.SCHEDULE ||
+        if (tab == Tab.MINE) { showMine(); return }
+        if (tab == Tab.ALBUMS || tab == Tab.SCHEDULE ||
             site.path(view?.url ?: lastAttempt) != "/") open(Tab.HOME, "/")
         else if (!moveTaskToBack(false)) finish()
     }
