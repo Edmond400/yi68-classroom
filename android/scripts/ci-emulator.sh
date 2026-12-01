@@ -52,9 +52,18 @@ certificate() { "$signer" verify --print-certs "$1" | grep 'Signer #1 certificat
 test "$(certificate "$candidate")" = "$(certificate "$test_apk")"
 "$adb" install -r "$test_apk"
 runner=cn.thuart68.app.debug.test/androidx.test.runner.AndroidJUnitRunner
-"$adb" shell am instrument -w -e class 'cn.thuart68.app.DeviceSmokeTest#navigationAndSystemSaves' "$runner" |
-  tee device-smoke.log
-grep -q 'OK (1 test)' device-smoke.log
+failed=0
+fixture() {
+  local name="$1" log="$2"
+  if ! "$adb" shell am instrument -w -e class "cn.thuart68.app.DeviceSmokeTest#$name" "$runner" | tee "$log"; then
+    failed=1
+  fi
+  if ! grep -q 'OK (1 test)' "$log"; then failed=1; fi
+}
+fixture navigationAndSystemSaves device-smoke.log
+fixture originalImageSave device-original.log
+fixture blobSystemSave device-blob.log
+fixture retryAfterHttpFailure device-retry.log
 storage_check() {
   "$adb" shell am instrument -w \
     -e class 'cn.thuart68.app.DeviceSmokeTest#isolatedStorageAcrossInstall' \
@@ -68,3 +77,4 @@ test "$(certificate "$candidate")" = "$(certificate app/build/outputs/apk/debug/
 "$adb" install -r app/build/outputs/apk/debug/app-debug.apk
 "$adb" shell dumpsys package cn.thuart68.app.debug | grep 'versionCode=2 '
 storage_check check
+test "$failed" = 0

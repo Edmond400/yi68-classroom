@@ -19,6 +19,7 @@ import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -35,6 +36,89 @@ class DeviceSmokeTest {
     private val png = Base64.getDecoder().decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jDuoAAAAASUVORK5CYII=")
     private val online = AtomicBoolean(true)
+    private val photoRequests = AtomicInteger(0)
+
+    @Test fun originalImageSave() {
+        TestWebFixture.response = { request ->
+            when {
+                request.url.host != "thuart68.cn" -> response("text/plain", ByteArray(0), 403)
+                request.url.path == "/api/yi68-fixture/photo" -> {
+                    photoRequests.incrementAndGet()
+                    response("image/png", png)
+                }
+                request.isForMainFrame -> html(
+                    "<h1>隔离原图下载</h1><a id='photo' style='display:block;padding:16px 0' " +
+                        "href='/api/yi68-fixture/photo' download='$pngName' " +
+                        "onclick='document.getElementById(\"clicked\").textContent=\"原图点击已触发\"'>保存测试原图</a>" +
+                        "<p id='clicked'></p>")
+                else -> response("text/plain", ByteArray(0))
+            }
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                find("隔离原图下载")
+                diagnose("original image") {
+                    find("保存测试原图").click()
+                    waitSave().click()
+                    find("已保存：$pngName")
+                    assertArrayEquals(png, download(pngName))
+                    record("independent HTTPS PNG bytes matched; requests=" + photoRequests.get())
+                }
+            }
+        } finally { TestWebFixture.response = null }
+    }
+
+    @Test fun blobSystemSave() {
+        val encoded = Base64.getEncoder().encodeToString(png)
+        TestWebFixture.response = { request ->
+            if (request.isForMainFrame && request.url.host == "thuart68.cn") html("""
+                <h1>隔离 Blob 下载</h1><button style="padding:16px" onclick="save()">保存测试 Blob</button>
+                <script>
+                function save() {
+                  const bytes = Uint8Array.from(atob("$encoded"), x => x.charCodeAt(0));
+                  const url = URL.createObjectURL(new Blob([bytes], {type:"image/png"}));
+                  const a = document.createElement("a"); a.href=url; a.download="$pngName";
+                  a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }
+                </script>
+            """.trimIndent()) else response("text/plain", ByteArray(0))
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                find("隔离 Blob 下载")
+                diagnose("blob image") {
+                    find("保存测试 Blob").click()
+                    waitSave().click()
+                    find("已保存：$pngName")
+                    assertArrayEquals(png, download(pngName))
+                    record("independent Blob PNG bytes matched")
+                }
+            }
+        } finally { TestWebFixture.response = null }
+    }
+
+    @Test fun retryAfterHttpFailure() {
+        TestWebFixture.response = { request ->
+            if (request.isForMainFrame && request.url.host == "thuart68.cn") {
+                if (online.get()) html("<h1>隔离网络重试</h1>")
+                else response("text/html", "offline fixture".toByteArray(), 503)
+            } else response("text/plain", ByteArray(0))
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                find("隔离网络重试")
+                diagnose("manual retry") {
+                    online.set(false)
+                    find("刷新").click()
+                    find("暂时无法打开")
+                    online.set(true)
+                    find("重试").click()
+                    find("隔离网络重试")
+                    record("independent retry after HTTP failure passed")
+                }
+            }
+        } finally { TestWebFixture.response = null }
+    }
 
     @Test fun isolatedStorageAcrossInstall() {
         val phase = InstrumentationRegistry.getArguments().getString("yi68Stage") ?: return
@@ -74,7 +158,10 @@ class DeviceSmokeTest {
         TestWebFixture.response = { request ->
             if (request.url.host != "thuart68.cn")
                 response("text/plain", "fixture rejects external resource".toByteArray(), 403)
-            else if (request.url.path == "/api/yi68-fixture/photo") response("image/png", png)
+            else if (request.url.path == "/api/yi68-fixture/photo") {
+                photoRequests.incrementAndGet()
+                response("image/png", png)
+            }
             else if (request.isForMainFrame && !online.get())
                 response("text/html", "offline fixture".toByteArray(), 503)
             else if (request.isForMainFrame) {
@@ -82,7 +169,9 @@ class DeviceSmokeTest {
                     "/albums" -> """
                         <h1>艺68隔离相册</h1>
                         <button onclick="saveZip()">导出测试ZIP</button>
-                        <a href="/api/yi68-fixture/photo" download="$pngName">保存测试原图</a>
+                        <a style="display:block;padding:16px 0"
+                           onclick="document.getElementById('state').textContent='原图点击已触发'"
+                           href="/api/yi68-fixture/photo" download="$pngName">保存测试原图</a>
                         <script>
                         async function saveZip() {
                           try {
@@ -155,19 +244,14 @@ class DeviceSmokeTest {
                 }
                 record("ZIP bytes and contents matched")
                 find("收起").click()
-                find("保存测试原图").click()
-                waitSave().click()
-                find("已保存：$pngName")
-                assertArrayEquals(png, download(pngName))
-                record("PNG bytes matched")
-
-                online.set(false)
-                find("刷新").click()
-                find("暂时无法打开")
-                online.set(true)
-                find("重试").click()
-                find("艺68隔离相册")
-                record("manual retry after synthetic HTTP failure passed")
+                device.waitForIdle()
+                diagnose("image after ZIP") {
+                    find("保存测试原图").click()
+                    waitSave().click()
+                    find("已保存：$pngName")
+                    assertArrayEquals(png, download(pngName))
+                    record("PNG bytes matched after ZIP; requests=" + photoRequests.get())
+                }
                 println("Device " + device.productName + " / WebView " + WebView.getCurrentWebViewPackage()?.versionName)
             }
         } finally { TestWebFixture.response = null }
@@ -182,12 +266,31 @@ class DeviceSmokeTest {
     private fun record(check: String) {
         inst.sendStatus(2, Bundle().apply { putString("stream", "\nYi68: $check\n") })
     }
+    private fun diagnose(name: String, run: () -> Unit) {
+        try { run() } catch (error: Throwable) {
+            record("diagnostic $name: photo requests=" + photoRequests.get())
+            runCatching {
+                val out = ByteArrayOutputStream()
+                device.dumpWindowHierarchy(out)
+                val text = out.toString("UTF-8")
+                val labels = Regex("(?:text|content-desc)=\"([^\"]+)\"").findAll(text)
+                    .map { it.groupValues[1] }.distinct().take(35).joinToString(" | ")
+                record("diagnostic visible synthetic-screen labels: " + labels.take(1800))
+            }
+            throw error
+        }
+    }
+    private fun html(body: String) = response("text/html",
+        ("<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>" +
+            "<meta name='viewport' content='width=device-width, initial-scale=1'>" +
+            "</head><body>$body</body></html>").toByteArray())
     private fun download(name: String): ByteArray =
         ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand("cat /sdcard/Download/$name"))
             .use { it.readBytes() }
     private fun response(mime: String, bytes: ByteArray, code: Int = 200) =
         WebResourceResponse(mime, if (mime.startsWith("text/")) "UTF-8" else null, code,
             if (code == 200) "OK" else "Unavailable",
-            mapOf("Content-Length" to bytes.size.toString(), "Cache-Control" to "no-store"),
+            mapOf("Content-Type" to (if (mime.startsWith("text/")) mime + "; charset=UTF-8" else mime),
+                "Content-Length" to bytes.size.toString(), "Cache-Control" to "no-store"),
             ByteArrayInputStream(bytes))
 }

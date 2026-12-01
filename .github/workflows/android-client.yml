@@ -66,7 +66,7 @@ jobs:
         with:
           name: yi68-android-device-tests
           path: |
-            android/device-smoke.log
+            android/device-*.log
             android/storage-record.log
             android/storage-check.log
           if-no-files-found: ignore
