@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+env:
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -21,15 +25,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Install Android build tools
-        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
+      - name: Locate runner's preinstalled Android SDK
+        run: bash scripts/ensure-runner-sdk.sh
       - name: Build, lint and verify debug APK
-        run: bash scripts/build-apk.sh debug | tee dist-build.log
+        run: |
+          set -o pipefail
+          bash scripts/build-apk.sh debug | tee dist-build.log
+      - name: Check release compilation without signing material
+        run: ./gradlew --no-daemon assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: yi68-android-debug
@@ -38,3 +46,11 @@ jobs:
             android/dist-build.log
           if-no-files-found: error
           retention-days: 7
+      - name: Read-only production reachability
+        continue-on-error: true
+        run: |
+          for path in / /notices /schedule /sketch-homework /color-homework /albums /rehearsal /admin; do
+            curl --proto '=https' --proto-redir '=https' --location --max-redirs 3 --silent --show-error \
+              --connect-timeout 6 --max-time 12 --output /dev/null \
+              --write-out "%{http_code} %{url_effective}\n" "https://thuart68.cn$path" || true
+          done
