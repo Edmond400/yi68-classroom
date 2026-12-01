@@ -10,15 +10,25 @@ for path in "$sdk/cmdline-tools/latest/bin" "$sdk"/cmdline-tools/*/bin; do
 done
 test -n "$cli" || { echo "sdkmanager is not installed." >&2; exit 1; }
 image='system-images;android-35;google_apis;x86_64'
+avd_root="$(mktemp -d "${RUNNER_TEMP:-/tmp}/yi68-android.XXXXXX")"
+export ANDROID_SDK_HOME="$avd_root"
+export ANDROID_USER_HOME="$avd_root/.android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 "$cli/sdkmanager" --sdk_root="$sdk" 'emulator' "$image"
-"$cli/avdmanager" create avd --name yi68_android35 --package "$image" --force <<< 'no'
+avd_name=yi68_android35
+"$cli/avdmanager" create avd --name "$avd_name" --package "$image" \
+  --path "$ANDROID_AVD_HOME/$avd_name.avd" --device pixel --force
+"$sdk/emulator/emulator" -list-avds | rg -Fx "$avd_name"
 "$sdk/emulator/emulator" -avd yi68_android35 -no-window -no-audio -no-boot-anim \
-  -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none &
+  -no-snapshot -gpu swiftshader -camera-back none -camera-front none &
+emulator_pid=$!
 adb="$sdk/platform-tools/adb"
 trap '"$adb" emu kill >/dev/null 2>&1 || true' EXIT
-timeout 160 "$adb" wait-for-device
 for ((i=0; i<85; i++)); do
-  boot="$("$adb" shell getprop sys.boot_completed | tr -d '\r')"
+  kill -0 "$emulator_pid" 2>/dev/null || { echo "The emulator exited before boot." >&2; exit 1; }
+  boot="$(timeout 5 "$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
   if test "$boot" = 1; then break; fi
   sleep 2
 done
