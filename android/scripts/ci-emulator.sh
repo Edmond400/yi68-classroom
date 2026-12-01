@@ -11,17 +11,20 @@ done
 test -n "$cli" || { echo "sdkmanager is not installed." >&2; exit 1; }
 image='system-images;android-35;google_apis;x86_64'
 avd_root="$(mktemp -d "${RUNNER_TEMP:-/tmp}/yi68-android.XXXXXX")"
-export ANDROID_SDK_HOME="$avd_root"
-export ANDROID_USER_HOME="$avd_root/.android"
-export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
-export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
-mkdir -p "$ANDROID_AVD_HOME"
+avd_home="$avd_root/.android/avd"
+mkdir -p "$avd_home"
+# Keep the isolated AVD location scoped to the emulation tools. Overriding
+# ANDROID_USER_HOME for Gradle would create a different debug keystore.
+with_avd() {
+  env ANDROID_SDK_HOME="$avd_root" ANDROID_USER_HOME="$avd_root/.android" \
+    ANDROID_EMULATOR_HOME="$avd_root/.android" ANDROID_AVD_HOME="$avd_home" "$@"
+}
 "$cli/sdkmanager" --sdk_root="$sdk" 'emulator' "$image"
 avd_name=yi68_android35
-"$cli/avdmanager" create avd --name "$avd_name" --package "$image" \
-  --path "$ANDROID_AVD_HOME/$avd_name.avd" --device pixel --force
-"$sdk/emulator/emulator" -list-avds | grep -Fx "$avd_name"
-"$sdk/emulator/emulator" -avd yi68_android35 -no-window -no-audio -no-boot-anim \
+with_avd "$cli/avdmanager" create avd --name "$avd_name" --package "$image" \
+  --path "$avd_home/$avd_name.avd" --device pixel --force
+with_avd "$sdk/emulator/emulator" -list-avds | grep -Fx "$avd_name"
+with_avd "$sdk/emulator/emulator" -avd yi68_android35 -no-window -no-audio -no-boot-anim \
   -no-snapshot -gpu swiftshader -camera-back none -camera-front none &
 emulator_pid=$!
 adb="$sdk/platform-tools/adb"
@@ -39,20 +42,29 @@ test "$boot" = 1
 "$adb" shell settings put global animator_duration_scale 0
 "$adb" shell getprop ro.build.version.release
 "$adb" shell dumpsys webviewupdate | sed -n '1,9p'
-"$adb" install dist/yi68-v1.0.0-debug.apk
-./gradlew --no-daemon connectedDebugAndroidTest
+candidate=dist/yi68-v1.0.0-debug.apk
+"$adb" install "$candidate"
+./gradlew --no-daemon assembleDebugAndroidTest
 "$adb" shell dumpsys package cn.thuart68.app.debug | grep 'versionCode=1 '
 test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+signer="$sdk/build-tools/36.0.0/apksigner"
+certificate() { "$signer" verify --print-certs "$1" | grep 'Signer #1 certificate SHA-256 digest'; }
+test "$(certificate "$candidate")" = "$(certificate "$test_apk")"
 "$adb" install -r "$test_apk"
+runner=cn.thuart68.app.debug.test/androidx.test.runner.AndroidJUnitRunner
+"$adb" shell am instrument -w -e class 'cn.thuart68.app.DeviceSmokeTest#navigationAndSystemSaves' "$runner" |
+  tee device-smoke.log
+grep -q 'OK (1 test)' device-smoke.log
 storage_check() {
   "$adb" shell am instrument -w \
     -e class 'cn.thuart68.app.DeviceSmokeTest#isolatedStorageAcrossInstall' \
-    -e yi68Stage "$1" cn.thuart68.app.debug.test/androidx.test.runner.AndroidJUnitRunner \
+    -e yi68Stage "$1" "$runner" \
     | tee "storage-$1.log"
   grep -q 'OK (1 test)' "storage-$1.log"
 }
 storage_check record
 ./gradlew --no-daemon -Pyi68TestVersionCode=2 assembleDebug
+test "$(certificate "$candidate")" = "$(certificate app/build/outputs/apk/debug/app-debug.apk)"
 "$adb" install -r app/build/outputs/apk/debug/app-debug.apk
 "$adb" shell dumpsys package cn.thuart68.app.debug | grep 'versionCode=2 '
 storage_check check

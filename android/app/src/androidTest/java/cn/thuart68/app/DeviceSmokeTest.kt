@@ -1,5 +1,6 @@
 package cn.thuart68.app
 
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -114,10 +115,12 @@ class DeviceSmokeTest {
             ActivityScenario.launch(MainActivity::class.java).use {
                 find(marker)
                 assertFalse(device.hasObject(By.text("重复网页导航")))
+                record("home rendered; extra site navigation hidden")
                 find("日程").click()
                 find("艺68隔离日程")
                 device.pressBack()
                 find(marker)
+                record("tab navigation and returns passed")
                 find("我的").click()
                 find("班务管理").click()
                 find("隔离管理登录")
@@ -133,6 +136,7 @@ class DeviceSmokeTest {
                 find(marker)
 
                 find("相册").click()
+                record("document chooser opened and cancelled")
                 find("艺68隔离相册")
                 find("导出测试ZIP").click()
                 waitSave()
@@ -149,11 +153,13 @@ class DeviceSmokeTest {
                     assertEquals(payload, z.readBytes().decodeToString())
                     assertNull(z.nextEntry)
                 }
+                record("ZIP bytes and contents matched")
                 find("收起").click()
                 find("保存测试原图").click()
                 waitSave().click()
                 find("已保存：$pngName")
                 assertArrayEquals(png, download(pngName))
+                record("PNG bytes matched")
 
                 online.set(false)
                 find("刷新").click()
@@ -161,6 +167,7 @@ class DeviceSmokeTest {
                 online.set(true)
                 find("重试").click()
                 find("艺68隔离相册")
+                record("manual retry after synthetic HTTP failure passed")
                 println("Device " + device.productName + " / WebView " + WebView.getCurrentWebViewPackage()?.versionName)
             }
         } finally { TestWebFixture.response = null }
@@ -171,6 +178,9 @@ class DeviceSmokeTest {
     private fun waitSave(): UiObject2 = requireNotNull(device.wait(
         Until.findObject(By.text(java.util.regex.Pattern.compile("(?i)^(save|保存)$"))), 12000)) {
         "System save action not visible"
+    }
+    private fun record(check: String) {
+        inst.sendStatus(2, Bundle().apply { putString("stream", "\nYi68: $check\n") })
     }
     private fun download(name: String): ByteArray =
         ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand("cat /sdcard/Download/$name"))
