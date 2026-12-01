@@ -20,7 +20,7 @@ mkdir -p "$ANDROID_AVD_HOME"
 avd_name=yi68_android35
 "$cli/avdmanager" create avd --name "$avd_name" --package "$image" \
   --path "$ANDROID_AVD_HOME/$avd_name.avd" --device pixel --force
-"$sdk/emulator/emulator" -list-avds | rg -Fx "$avd_name"
+"$sdk/emulator/emulator" -list-avds | grep -Fx "$avd_name"
 "$sdk/emulator/emulator" -avd yi68_android35 -no-window -no-audio -no-boot-anim \
   -no-snapshot -gpu swiftshader -camera-back none -camera-front none &
 emulator_pid=$!
@@ -41,7 +41,7 @@ test "$boot" = 1
 "$adb" shell dumpsys webviewupdate | sed -n '1,9p'
 "$adb" install dist/yi68-v1.0.0-debug.apk
 ./gradlew --no-daemon connectedDebugAndroidTest
-"$adb" shell dumpsys package cn.thuart68.app.debug | rg -m 1 'versionCode=1'
+"$adb" shell dumpsys package cn.thuart68.app.debug | grep 'versionCode=1 '
 test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 "$adb" install -r "$test_apk"
 storage_check() {
@@ -49,10 +49,10 @@ storage_check() {
     -e class 'cn.thuart68.app.DeviceSmokeTest#isolatedStorageAcrossInstall' \
     -e yi68Stage "$1" cn.thuart68.app.debug.test/androidx.test.runner.AndroidJUnitRunner \
     | tee "storage-$1.log"
-  rg -q 'OK \(1 test\)' "storage-$1.log"
+  grep -q 'OK (1 test)' "storage-$1.log"
 }
 storage_check record
 ./gradlew --no-daemon -Pyi68TestVersionCode=2 assembleDebug
 "$adb" install -r app/build/outputs/apk/debug/app-debug.apk
-"$adb" shell dumpsys package cn.thuart68.app.debug | rg -m 1 'versionCode=2'
+"$adb" shell dumpsys package cn.thuart68.app.debug | grep 'versionCode=2 '
 storage_check check
