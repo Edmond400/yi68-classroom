@@ -59,6 +59,7 @@ internal class MainActivity : AppCompatActivity(), WebSession.Event {
         saves = Saves(this, site, screen::showFile)
         session = WebSession(this, site, chooser, saves, this)
         setContentView(screen.root)
+        WindowCompat.getInsetsController(window, screen.root).isAppearanceLightNavigationBars = true
         ViewCompat.setOnApplyWindowInsetsListener(screen.root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             ime = insets.isVisible(WindowInsetsCompat.Type.ime())

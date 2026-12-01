@@ -59,3 +59,12 @@ jobs:
               --connect-timeout 6 --max-time 12 --output /dev/null \
               --write-out "%{http_code} %{url_effective}\n" "https://thuart68.cn$path" || true
           done
+      - name: Install and exercise candidate on Android 15
+        run: bash scripts/ci-emulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: yi68-android-device-tests
+          path: android/app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore
+          retention-days: 7
