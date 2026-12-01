@@ -1,0 +1,40 @@
+name: Yi68 Android client
+on:
+  push:
+    branches: ['android/**']
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-client.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android build tools
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
+      - name: Build, lint and verify debug APK
+        run: bash scripts/build-apk.sh debug | tee dist-build.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yi68-android-debug
+          path: |
+            android/dist/*.apk
+            android/dist-build.log
+          if-no-files-found: error
+          retention-days: 7
