@@ -38,6 +38,61 @@ class DeviceSmokeTest {
     private val online = AtomicBoolean(true)
     private val photoRequests = AtomicInteger(0)
 
+    @Test fun independentZipSave() {
+        val blob = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(ZipEntry("sample.txt"))
+                zip.write(payload.toByteArray())
+                zip.closeEntry()
+            }
+        }.toByteArray()
+        val encoded = Base64.getEncoder().encodeToString(blob)
+        TestWebFixture.response = { request ->
+            if (request.isForMainFrame && request.url.host == "thuart68.cn") {
+                if (request.url.path == "/albums") html("""
+                    <h1>独立 ZIP 相册</h1><button style="padding:16px" onclick="saveZip()">导出隔离ZIP</button>
+                    <p id="status"></p><script>
+                    async function saveZip() {
+                      try {
+                        const picker = await window.showSaveFilePicker({suggestedName:"$zipName",
+                            types:[{accept:{"application/zip":[".zip"]}}]});
+                        const writable = await picker.createWritable();
+                        await writable.write(Uint8Array.from(atob("$encoded"), x => x.charCodeAt(0)));
+                        await writable.close();
+                        document.getElementById("status").textContent="ZIP 保存确认";
+                      } catch (e) { document.getElementById("status").textContent=e.name; }
+                    }
+                    </script>
+                """.trimIndent()) else html("<h1>$marker</h1>")
+            } else response("text/plain", ByteArray(0))
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                find(marker)
+                find("相册").click()
+                find("独立 ZIP 相册")
+                diagnose("independent ZIP") {
+                    find("导出隔离ZIP").click()
+                    waitSave()
+                    device.pressBack()
+                    find("AbortError")
+                    find("导出隔离ZIP").click()
+                    waitSave().click()
+                    find("已保存：$zipName")
+                    find("ZIP 保存确认")
+                    val bytes = download(zipName)
+                    assertArrayEquals(blob, bytes)
+                    ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+                        assertEquals("sample.txt", zip.nextEntry.name)
+                        assertEquals(payload, zip.readBytes().decodeToString())
+                        assertNull(zip.nextEntry)
+                    }
+                    record("independent ZIP cancellation, save and bytes matched")
+                }
+            }
+        } finally { TestWebFixture.response = null }
+    }
+
     @Test fun originalImageSave() {
         TestWebFixture.response = { request ->
             when {
@@ -110,9 +165,19 @@ class DeviceSmokeTest {
                 diagnose("manual retry") {
                     online.set(false)
                     find("刷新").click()
-                    find("暂时无法打开")
-                    online.set(true)
-                    find("重试").click()
+                    val cover = device.wait(Until.findObject(By.text("暂时无法打开")), 3500)
+                    if (cover != null) {
+                        online.set(true)
+                        find("重试").click()
+                        record("native HTTP error cover was displayed")
+                    } else {
+                        // Intercepted error responses on some WebViews render the
+                        // supplied body rather than dispatching onReceivedHttpError.
+                        find("offline fixture")
+                        online.set(true)
+                        find("刷新").click()
+                        record("synthetic HTTP error body used toolbar reload; native cover not exercised")
+                    }
                     find("隔离网络重试")
                     record("independent retry after HTTP failure passed")
                 }

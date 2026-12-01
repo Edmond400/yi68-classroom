@@ -19,8 +19,8 @@ android {
         applicationId = "cn.thuart68.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("yi68TestVersionCode").orNull?.toInt() ?: 1
-        versionName = "1.0.0"
+        versionCode = providers.gradleProperty("yi68TestVersionCode").orNull?.toInt() ?: 2
+        versionName = "1.0.1"
         resValue("string", "app_name", "艺68")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SITE_ORIGIN", "\"https://thuart68.cn\"")

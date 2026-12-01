@@ -201,6 +201,25 @@ try {
     Uint8Array.of(255, 216, 255, 9), { headers: { "Content-Type": "image/jpeg", "Content-Length": "4" } }));
   await eventually(() => b.saved()?.name === "原图.jpg");
   assert.deepEqual(readFileSync(b.saved().path), Buffer.from([255, 216, 255, 9]));
+  b.anchor(PAGE + "/api/albums/photos/repeated-length", "重复长度.jpg", () => new Response(
+    Uint8Array.of(255, 216, 255, 9), { headers: { "Content-Type": "image/jpeg", "Content-Length": "4, 4" } }));
+  await eventually(() => b.saved()?.name === "重复长度.jpg");
+  assert.equal(b.saved().size, 4);
+  assert.deepEqual(readFileSync(b.saved().path), Buffer.from([255, 216, 255, 9]));
+  b.anchor(PAGE + "/api/albums/photos/unknown-length", "未知长度.jpg", () => new Response(
+    Uint8Array.of(255, 216, 255, 9), { headers: { "Content-Type": "image/jpeg", "Content-Length": "unknown" } }));
+  await eventually(() => b.saved()?.name === "未知长度.jpg");
+  assert.equal(b.saved().size, -1);
+  assert.deepEqual(readFileSync(b.saved().path), Buffer.from([255, 216, 255, 9]));
+  b.anchor(PAGE + "/api/albums/photos/conflicting-length", "冲突长度.jpg", () => new Response(
+    Uint8Array.of(255, 216, 255, 9), { headers: { "Content-Type": "image/jpeg", "Content-Length": "4, 5" } }));
+  await eventually(() => b.alerts().length === 1);
+  assert(b.alerts()[0].includes("长度信息不一致"));
+  b.anchor(PAGE + "/api/albums/photos/oversize", "过大.jpg", () => new Response(
+    Uint8Array.of(255, 216, 255, 9), { headers: { "Content-Type": "image/jpeg", "Content-Length": "8589934593" } }));
+  await eventually(() => b.alerts().length === 2);
+  assert(b.alerts()[1].includes("超出保存范围"));
+  assert.equal(b.saved()?.name, "未知长度.jpg");
   b.blob("blob:" + PAGE + "/fixture", "管理员导出.csv", () => new Response("id,total\n1,8\n", {
     headers: { "Content-Type": "text/csv" }
   }));
@@ -209,11 +228,11 @@ try {
   b.anchor(PAGE + "/login", "假文件.jpg", () => new Response("<html>Login</html>", {
     headers: { "Content-Type": "text/html" }
   }));
-  await eventually(() => b.alerts().length === 1);
-  assert(b.alerts()[0].includes("未保存"));
+  await eventually(() => b.alerts().length === 3);
+  assert(b.alerts()[2].includes("未保存"));
   assert.equal(b.saved()?.name, "管理员导出.csv");
   console.log("PASS: " + cases.join(" | "));
-  console.log("PASS: user activation, picker cancellation, mid-stream cancellation, partial removal, retry, duplicate entry names, same-origin image, authenticated Blob shape, HTML rejection");
+  console.log("PASS: user activation, picker cancellation, mid-stream cancellation, partial removal, retry, duplicate entry names, same-origin image, duplicate/unknown/conflicting/oversized lengths, authenticated Blob shape, HTML rejection");
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

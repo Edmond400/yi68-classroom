@@ -131,6 +131,21 @@
     const plain = /(?:^|;)\s*filename\s*=\s*(?:"([^"]*)"|([^;]+))/i.exec(value || "");
     return plain && (plain[1] || plain[2]);
   }
+  function downloadLength(headers) {
+    const encoding = (headers.get("Content-Encoding") || "").trim().toLowerCase();
+    const raw = headers.get("Content-Length");
+    if (!raw || (encoding && encoding !== "identity")) return -1;
+    const values = raw.split(",").map(value => value.trim());
+    // Some WebView responses expose the same length more than once. If no
+    // reliable integer is available, the native streaming limit still applies.
+    if (!values.every(value => /^\d+$/.test(value))) return -1;
+    const lengths = values.map(Number);
+    if (lengths.some(value => !Number.isSafeInteger(value) || value > limit))
+      throw new Error("文件大小超出保存范围。");
+    if (!lengths.every(value => value === lengths[0]))
+      throw new Error("服务器返回的文件长度信息不一致，请重新下载。");
+    return lengths[0];
+  }
   async function saveAnchor(a, url) {
     if (task) { alert("请先完成或取消当前保存。"); return; }
     const controller = new AbortController();
@@ -144,8 +159,7 @@
       if (!response.ok || !response.body) throw new Error("文件连接未完成。请检查网络或登录状态后重试。");
       const mime = (response.headers.get("Content-Type") || "application/octet-stream").split(";")[0].trim().toLowerCase();
       if (mime === "text/html" || mime === "application/xhtml+xml") throw new Error("服务器返回了网页，文件未保存。");
-      const contentLength = response.headers.get("Content-Length"),
-        size = contentLength && !response.headers.get("Content-Encoding") ? Number(contentLength) : -1;
+      const size = downloadLength(response.headers);
       const pathName = url.protocol === "https:" && url.pathname.split("/").pop();
       const name = a.download || disposition(response.headers.get("Content-Disposition")) ||
           (pathName && pathName.includes(".") ? pathName : "艺68文件");

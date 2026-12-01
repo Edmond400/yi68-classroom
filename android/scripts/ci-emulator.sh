@@ -42,10 +42,14 @@ test "$boot" = 1
 "$adb" shell settings put global animator_duration_scale 0
 "$adb" shell getprop ro.build.version.release
 "$adb" shell dumpsys webviewupdate | sed -n '1,9p'
-candidate=dist/yi68-v1.0.0-debug.apk
+version="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -1)"
+candidate="dist/yi68-v$version-debug.apk"
+base_code="$("$sdk/build-tools/36.0.0/aapt" dump badging "$candidate" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\1/p")"
+test -n "$base_code"
+upgrade_code="$((base_code+1))"
 "$adb" install "$candidate"
 ./gradlew --no-daemon assembleDebugAndroidTest
-"$adb" shell dumpsys package cn.thuart68.app.debug | grep 'versionCode=1 '
+"$adb" shell dumpsys package cn.thuart68.app.debug | grep "versionCode=$base_code "
 test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 signer="$sdk/build-tools/36.0.0/apksigner"
 certificate() { "$signer" verify --print-certs "$1" | grep 'Signer #1 certificate SHA-256 digest'; }
@@ -60,7 +64,7 @@ fixture() {
   fi
   if ! grep -q 'OK (1 test)' "$log"; then failed=1; fi
 }
-fixture navigationAndSystemSaves device-smoke.log
+fixture independentZipSave device-smoke.log
 fixture originalImageSave device-original.log
 fixture blobSystemSave device-blob.log
 fixture retryAfterHttpFailure device-retry.log
@@ -72,9 +76,9 @@ storage_check() {
   grep -q 'OK (1 test)' "storage-$1.log"
 }
 storage_check record
-./gradlew --no-daemon -Pyi68TestVersionCode=2 assembleDebug
+./gradlew --no-daemon -Pyi68TestVersionCode="$upgrade_code" assembleDebug
 test "$(certificate "$candidate")" = "$(certificate app/build/outputs/apk/debug/app-debug.apk)"
 "$adb" install -r app/build/outputs/apk/debug/app-debug.apk
-"$adb" shell dumpsys package cn.thuart68.app.debug | grep 'versionCode=2 '
+"$adb" shell dumpsys package cn.thuart68.app.debug | grep "versionCode=$upgrade_code "
 storage_check check
 test "$failed" = 0
